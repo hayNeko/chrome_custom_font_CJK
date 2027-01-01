@@ -371,138 +371,59 @@
   });
 
   /**
-   * Targeted typography & layout text elements (avoids brute-force `*` override).
-   * Intentionally excludes `i`, `code`, `pre`, `kbd`, `samp`, `tt`, `svg`, `math`.
+   * Lean text container selectors relying on CSS inheritance for inner inline/wrapper elements.
+   * Avoids `*`, `div`, `span`, `i`, and code tags to minimize Recalculate Style cost on large SPAs.
    */
   const TEXT_TARGET_SELECTORS = Object.freeze([
-    'html',
     'body',
     'p',
-    'div',
-    'span',
-    'a',
-    'li',
-    'ul',
-    'ol',
-    'dl',
-    'dt',
-    'dd',
+    'article',
+    'section',
     'h1',
     'h2',
     'h3',
     'h4',
     'h5',
     'h6',
-    'article',
-    'section',
-    'main',
-    'aside',
-    'nav',
-    'header',
-    'footer',
-    'blockquote',
-    'figcaption',
-    'figure',
-    'caption',
-    'table',
-    'thead',
-    'tbody',
-    'tfoot',
-    'tr',
+    'li',
+    'dt',
+    'dd',
     'th',
     'td',
-    'label',
-    'button',
+    'blockquote',
     'input',
     'textarea',
     'select',
-    'option',
-    'summary',
-    'details',
-    'strong',
-    'b',
-    'em',
-    'small',
-    'mark',
-    'del',
-    'ins',
-    'sub',
-    'sup',
-    'q',
-    'cite',
-    'abbr',
-    'address',
-    'time',
-    'legend',
-    'fieldset',
-    'font'
+    'button'
   ]);
 
   /**
-   * Icon fonts and math/formula containers that must never have their font-family altered.
+   * Exact icon/math class selectors only (no `[class*="..."]` substring matching or descendant `*`).
    */
   const ICON_EXCLUDE_SELECTORS = Object.freeze([
-    'i',
-    '[class*="icon"]',
-    '[class*="fa-"]',
     '.fa',
-    '.fa *',
     '.fas',
-    '.fas *',
     '.far',
-    '.far *',
     '.fab',
-    '.fab *',
-    '.fal',
-    '.fal *',
-    '.fad',
-    '.fad *',
-    '.fa-solid',
-    '.fa-regular',
-    '.fa-brands',
     '.material-icons',
-    '.material-icons *',
-    '.material-icons-outlined',
-    '.material-icons-round',
-    '.material-icons-sharp',
     '.material-symbols-outlined',
-    '.material-symbols-outlined *',
-    '.material-symbols-rounded',
-    '.material-symbols-sharp',
     '.codicon',
-    '.codicon *',
     '.octicon',
-    '.octicon *',
     '.glyphicon',
-    '.glyphicon *',
-    '[data-icon]',
-    '[data-icon] *',
     '.iconfont',
     '.katex',
-    '.katex *',
-    '.MathJax',
-    '.MathJax *',
-    'mjx-container',
-    'mjx-container *'
+    '.MathJax'
   ]);
 
   /**
-   * Code & monospace containers protected from body font rules and optionally styled with mono font.
+   * Lean monospace code element selectors.
    */
   const CODE_CONTAINER_SELECTORS = Object.freeze([
     'code',
     'pre',
     'kbd',
     'samp',
-    'tt',
-    '.CodeMirror',
-    '.cm-editor',
-    '.monaco-editor',
-    '.blob-code',
-    '.blob-code-inner',
-    '.react-code-text',
-    '.react-code-lines',
-    '.react-file-line'
+    'tt'
   ]);
 
   function clampNumber(value, min, max, fallback) {

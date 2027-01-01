@@ -466,14 +466,15 @@
     return { valid, invalid };
   }
 
-  function buildCodeExcludeSelectors() {
-    const list = [];
-    for (const sel of CODE_CONTAINER_SELECTORS) {
-      list.push(sel);
-      list.push(`${sel} *`);
-    }
-    return list;
-  }
+  const FORCE_TEXT_SELECTORS = Object.freeze([
+    ...TEXT_TARGET_SELECTORS,
+    'main',
+    'label',
+    'a',
+    'strong',
+    'em',
+    'span'
+  ]);
 
   function resolveFallbackKeyword(fontCfg, globalFallback) {
     if (fontCfg && fontCfg.fallback && fontCfg.fallback !== 'inherit') {
@@ -560,32 +561,8 @@
     const monoEnabled = Boolean(config.takeOverCodeFont && fonts.mono && fonts.mono.enabled);
     const monoStackFamilies = monoEnabled ? registerFontGroup('mono', '__cfop_mono', '') : [];
 
-    // 2. Build selectors (safe targeted mode vs user-opted high-specificity forceOverride mode)
+    // 2. Define CSS custom properties on :root and :lang() (fast CSS inheritance, zero * or [class*=])
     const { valid: extraExcludes } = parseExtraExcludeSelectors(config.extraExcludeSelectors);
-    const forcePrefix = ':root:not(#__cfop_f1):not(#__cfop_f2):not(#__cfop_f3)';
-    let baseSelector;
-
-    if (config.forceOverride) {
-      const forceExcludeList = [
-        'svg',
-        'svg *',
-        ...buildCodeExcludeSelectors(),
-        ...extraExcludes
-      ];
-      const forceExclusionClause = `:not(${forceExcludeList.join(', ')})`;
-      baseSelector = `${forcePrefix} *${forceExclusionClause}`;
-    } else {
-      const bodyExcludeList = [
-        ...ICON_EXCLUDE_SELECTORS,
-        ...buildCodeExcludeSelectors(),
-        ...extraExcludes
-      ];
-      const targetList = TEXT_TARGET_SELECTORS.join(', ');
-      const bodyExclusionClause = `:not(${bodyExcludeList.join(', ')})`;
-      baseSelector = `:is(${targetList})${bodyExclusionClause}`;
-    }
-
-    // 3. Default multilingual body rule (Unicode-range routing across mixed text)
     const defaultVirtuals = [
       ...latinStack,
       ...jaKanaStack,
@@ -599,15 +576,21 @@
       ...thaiStack
     ];
 
+    const rootVars = [];
     if (defaultVirtuals.length > 0) {
       const defaultStack = buildFontStack(defaultVirtuals, config.fallbackFamily);
-      const rootSelector = config.forceOverride
-        ? `${forcePrefix},\n${baseSelector}`
-        : baseSelector;
-      sections.push(`${rootSelector} {\n  font-family: ${defaultStack} !important;\n}`);
+      rootVars.push(`  --cfop-font-body: ${defaultStack};`);
+    }
+    if (monoEnabled && monoStackFamilies.length > 0) {
+      const monoFallback = resolveFallbackKeyword(fonts.mono, 'monospace');
+      const monoStack = buildFontStack(monoStackFamilies, monoFallback);
+      rootVars.push(`  --cfop-font-mono: ${monoStack};`);
+    }
+    if (rootVars.length > 0) {
+      sections.push(`:root {\n${rootVars.join('\n')}\n}`);
     }
 
-    // 4. Language-specific rules (:lang()) for Han Unification & per-language fallback disambiguation
+    // 3. Language-specific variable overrides (:lang()) for Han Unification & per-language fallback
     // Ordered so specific regional tags (zh-HK / zh-MO) override generic zh-Hant.
     const commonOtherScripts = [
       ...cyrillicStack,
@@ -741,23 +724,37 @@
       if (!variant.enabled) {
         continue;
       }
-      const selectors = variant.langs.map((langPseudo) => `${baseSelector}${langPseudo}`).join(',\n');
-      sections.push(`${selectors} {\n  font-family: ${variant.stack} !important;\n}`);
+      sections.push(`${variant.langs.join(', ')} {\n  --cfop-font-body: ${variant.stack};\n}`);
     }
 
-    // 5. Monospace code block rule (excludes icon fonts inside editors such as Monaco codicons)
+    // 4. Apply --cfop-font-body to lean text containers (low-specificity :where() by default)
+    if (defaultVirtuals.length > 0) {
+      const forcePrefix = ':root:not(#__cfop_f1):not(#__cfop_f2)';
+      if (config.forceOverride) {
+        const targetList = FORCE_TEXT_SELECTORS.join(', ');
+        const excludeSuffix = extraExcludes.length > 0 ? `:not(${extraExcludes.join(', ')})` : '';
+        sections.push(
+          `${forcePrefix} :is(${targetList})${excludeSuffix} {\n  font-family: var(--cfop-font-body) !important;\n}`
+        );
+      } else {
+        const targetList = TEXT_TARGET_SELECTORS.join(', ');
+        const excludeList = [...ICON_EXCLUDE_SELECTORS, ...extraExcludes];
+        const excludeSuffix = excludeList.length > 0 ? `:not(${excludeList.join(', ')})` : '';
+        sections.push(
+          `:where(${targetList})${excludeSuffix} {\n  font-family: var(--cfop-font-body) !important;\n}`
+        );
+      }
+    }
+
+    // 5. Monospace code element rule (lean tag list only: code, pre, kbd, samp, tt)
     if (monoEnabled && monoStackFamilies.length > 0) {
-      const codeTargetList = buildCodeExcludeSelectors().join(', ');
-      const codeExcludeList = config.forceOverride
-        ? ['svg', 'svg *', ...extraExcludes].join(', ')
-        : [...ICON_EXCLUDE_SELECTORS, ...extraExcludes].join(', ');
-      const monoFallback = resolveFallbackKeyword(fonts.mono, 'monospace');
-      const monoStack = buildFontStack(monoStackFamilies, monoFallback);
+      const codeTargetList = CODE_CONTAINER_SELECTORS.join(', ');
+      const excludeSuffix = extraExcludes.length > 0 ? `:not(${extraExcludes.join(', ')})` : '';
       const monoSelector = config.forceOverride
-        ? `${forcePrefix} :is(${codeTargetList}):not(${codeExcludeList})`
-        : `:is(${codeTargetList}):not(${codeExcludeList})`;
+        ? `:root:not(#__cfop_f1):not(#__cfop_f2) :is(${codeTargetList})${excludeSuffix}`
+        : `:where(${codeTargetList})${excludeSuffix}`;
       sections.push(
-        `${monoSelector} {\n  font-family: ${monoStack} !important;\n}`
+        `${monoSelector} {\n  font-family: var(--cfop-font-mono) !important;\n}`
       );
     }
 

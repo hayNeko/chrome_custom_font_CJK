@@ -110,9 +110,9 @@
   }
 
   function removeStyleElement() {
-    const existing = document.getElementById(STYLE_ELEMENT_ID);
-    if (existing) {
-      existing.remove();
+    const existing = document.querySelectorAll(`#${STYLE_ELEMENT_ID}`);
+    for (const node of existing) {
+      node.remove();
     }
     lastAppliedCss = '';
   }
@@ -123,19 +123,28 @@
       return;
     }
 
-    let styleEl = document.getElementById(STYLE_ELEMENT_ID);
+    const matches = document.querySelectorAll(`#${STYLE_ELEMENT_ID}`);
+    let styleEl = matches[0] || null;
+    // Guarantee strictly one <style> element even if SSR hydration clones head nodes
+    for (let i = 1; i < matches.length; i += 1) {
+      matches[i].remove();
+    }
+
     if (!styleEl) {
       styleEl = document.createElement('style');
       styleEl.id = STYLE_ELEMENT_ID;
       styleEl.setAttribute('data-source', 'multi-lang-custom-font-switcher');
+      styleEl.textContent = cssText;
       mountTarget.appendChild(styleEl);
-    } else if (styleEl.parentNode !== mountTarget && document.head && mountTarget === document.head) {
-      document.head.appendChild(styleEl);
+    } else {
+      if (styleEl.textContent !== cssText) {
+        styleEl.textContent = cssText;
+      }
+      if (document.head && styleEl.parentNode !== document.head) {
+        document.head.appendChild(styleEl);
+      }
     }
 
-    if (styleEl.textContent !== cssText) {
-      styleEl.textContent = cssText;
-    }
     lastAppliedCss = cssText;
   }
 
@@ -299,13 +308,21 @@
     });
   }
 
+  // Once <head> is ready, ensure our single <style> tag is mounted there without re-running style generation
   document.addEventListener(
     'DOMContentLoaded',
     () => {
-      if (currentConfig) {
-        applyConfig(currentConfig);
-      } else {
-        loadAndApplyFromStorage();
+      if (!lastAppliedCss) {
+        if (!currentConfig) {
+          loadAndApplyFromStorage();
+        }
+        return;
+      }
+      const existing = document.getElementById(STYLE_ELEMENT_ID);
+      if (!existing) {
+        upsertStyleElement(lastAppliedCss);
+      } else if (document.head && existing.parentNode !== document.head) {
+        document.head.appendChild(existing);
       }
     },
     { once: true }
