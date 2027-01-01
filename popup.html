@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>多语言衬线字体设置</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-title">
+        <div class="brand-mark" aria-hidden="true">Aa</div>
+        <div class="brand-text">
+          <h1>多语言衬线字体</h1>
+          <span id="statusBadge" class="status-badge">读取中…</span>
+        </div>
+      </div>
+      <label class="switch" title="全局开关">
+        <input id="globalEnabled" type="checkbox" aria-label="全局开启或关闭字体替换">
+        <span class="switch-track"></span>
+      </label>
+    </header>
+
+    <main id="mainContent" class="main">
+      <!-- Current Site Quick Toggle -->
+      <section class="card site-card">
+        <div class="site-info">
+          <span class="site-label">当前网站</span>
+          <span id="currentHost" class="site-host" title="">检测中…</span>
+        </div>
+        <button id="toggleSiteBtn" type="button" class="btn btn-secondary" disabled>
+          在当前网站禁用
+        </button>
+      </section>
+
+      <!-- Per-Language & Monospace Font Settings -->
+      <section class="card">
+        <div class="section-head">
+          <h2>语言与代码字体</h2>
+          <span class="section-hint">本地字体名，多个用逗号分隔</span>
+        </div>
+        <div id="fontList" class="font-list"></div>
+      </section>
+
+      <!-- Domain Blocklist -->
+      <section class="card">
+        <div class="section-head">
+          <h2>域名豁免名单</h2>
+          <span id="blocklistCount" class="pill-count">0 个域名</span>
+        </div>
+        <textarea
+          id="blocklistInput"
+          class="textarea mono-input"
+          rows="3"
+          spellcheck="false"
+          placeholder="每行一个域名，例如：&#10;figma.com&#10;docs.google.com"
+        ></textarea>
+        <p class="field-hint">支持主域名匹配（填写 <code>example.com</code> 会同时豁免其子域名），命中后将自动移除注入样式。</p>
+      </section>
+
+      <!-- Advanced Options (Collapsible) -->
+      <details id="advancedSection" class="card accordion">
+        <summary class="accordion-summary">
+          <span>高级选项</span>
+          <span class="accordion-sub">排除选择器 · 度量微调 · 重置</span>
+        </summary>
+        <div class="accordion-body">
+          <div class="adv-block">
+            <label for="extraExcludeInput" class="adv-label">额外排除的 CSS 选择器</label>
+            <textarea
+              id="extraExcludeInput"
+              class="textarea mono-input"
+              rows="2"
+              spellcheck="false"
+              placeholder="逗号或换行分隔，例如：.custom-icon, .no-serif, .no-serif *"
+            ></textarea>
+            <p id="selectorWarning" class="field-warning hidden"></p>
+            <p class="field-hint">无效选择器会被自动忽略，不会导致主样式失效。</p>
+          </div>
+
+          <div class="adv-block">
+            <div class="adv-label-row">
+              <span class="adv-label">字体度量覆盖（%）</span>
+              <span class="section-hint">留空即不强制覆盖</span>
+            </div>
+            <div class="metrics-header">
+              <span>语言</span>
+              <span title="ascent-override">Ascent</span>
+              <span title="descent-override">Descent</span>
+              <span title="line-gap-override">Line-gap</span>
+            </div>
+            <div id="metricsList" class="metrics-list"></div>
+            <p class="field-hint">用于微调 <code>Baskervville</code> 或 <code>Hina Mincho</code> 的基线高度，防止按钮文字上下偏移。</p>
+          </div>
+
+          <div class="adv-footer">
+            <button id="resetBtn" type="button" class="btn btn-danger">
+              恢复默认配置
+            </button>
+          </div>
+        </div>
+      </details>
+    </main>
+
+    <footer class="footer">
+      <span id="saveIndicator" class="save-indicator">已同步</span>
+      <span class="footer-note">纯 CSS 注入 · 零 DOM 修改</span>
+    </footer>
+  </div>
+
+  <script src="defaults.js"></script>
+  <script src="css-engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

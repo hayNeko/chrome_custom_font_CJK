@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Multi-Lang Serif Font Switcher",
+  "version": "1.0.0",
+  "description": "按语言与字符集自动切换网页衬线字体，独立保护图标字体与等宽代码区域，纯 CSS 注入不修改 DOM 结构。",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "多语言衬线字体设置",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["defaults.js", "css-engine.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}
