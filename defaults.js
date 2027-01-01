@@ -362,6 +362,7 @@
   const DEFAULT_CONFIG = Object.freeze({
     enabled: true,
     autoFetchWebFont: true,
+    forceOverride: false,
     fallbackFamily: FONT_PRESETS.sans.fallbackFamily,
     takeOverCodeFont: true,
     blocklist: [],
@@ -631,6 +632,9 @@
       autoFetchWebFont: currentConfig && typeof currentConfig.autoFetchWebFont === 'boolean'
         ? currentConfig.autoFetchWebFont
         : DEFAULT_CONFIG.autoFetchWebFont,
+      forceOverride: currentConfig && typeof currentConfig.forceOverride === 'boolean'
+        ? currentConfig.forceOverride
+        : DEFAULT_CONFIG.forceOverride,
       fallbackFamily: preset.fallbackFamily,
       takeOverCodeFont: fonts.mono.enabled,
       blocklist: currentConfig && Array.isArray(currentConfig.blocklist)
@@ -657,6 +661,9 @@
     }
     if (typeof stored.autoFetchWebFont === 'boolean') {
       base.autoFetchWebFont = stored.autoFetchWebFont;
+    }
+    if (typeof stored.forceOverride === 'boolean') {
+      base.forceOverride = stored.forceOverride;
     }
     if (typeof stored.fallbackFamily === 'string') {
       base.fallbackFamily = normalizeFallbackFamily(stored.fallbackFamily, false, base.fallbackFamily);

@@ -68,6 +68,21 @@
             <span class="switch-track"></span>
           </label>
         </div>
+
+        <div class="global-row">
+          <div class="global-label-group">
+            <span class="global-label">强力覆盖网页样式</span>
+            <span class="section-hint">高权重强制覆盖顽固网站与自定义标签字体</span>
+          </div>
+          <label class="switch switch-sm switch-warn" title="开启或关闭强力覆盖模式">
+            <input id="forceOverride" type="checkbox" aria-label="强力覆盖网页样式">
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <p id="forceOverrideWarning" class="field-warning force-warning hidden">
+          ⚠️ 警告：强力覆盖会绕过图标字体与数学公式的默认保护，可能导致部分网站的图标变为方块（□）或特殊排版异常。如遇显示问题，请关闭此开关或在下方添加域名豁免 / 排除选择器。
+        </p>
       </section>
 
       <!-- Per-Language & Monospace Font Settings -->

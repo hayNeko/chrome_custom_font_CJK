@@ -37,6 +37,8 @@
     presetBar: document.getElementById('presetBar'),
     fallbackSelect: document.getElementById('fallbackSelect'),
     autoFetchWebFont: document.getElementById('autoFetchWebFont'),
+    forceOverride: document.getElementById('forceOverride'),
+    forceOverrideWarning: document.getElementById('forceOverrideWarning'),
     enabledLangCount: document.getElementById('enabledLangCount'),
     categoryTabs: document.getElementById('categoryTabs'),
     fontList: document.getElementById('fontList'),
@@ -603,6 +605,8 @@
     elements.globalEnabled.checked = config.enabled;
     elements.fallbackSelect.value = config.fallbackFamily;
     elements.autoFetchWebFont.checked = config.autoFetchWebFont;
+    elements.forceOverride.checked = Boolean(config.forceOverride);
+    elements.forceOverrideWarning.classList.toggle('hidden', !config.forceOverride);
     elements.blocklistInput.value = config.blocklist.join('\n');
     elements.extraExcludeInput.value = config.extraExcludeSelectors;
     buildPresetButtons();
@@ -631,6 +635,12 @@
     elements.autoFetchWebFont.addEventListener('change', () => {
       config.autoFetchWebFont = elements.autoFetchWebFont.checked;
       buildFontRows();
+      persistConfig(true);
+    });
+
+    elements.forceOverride.addEventListener('change', () => {
+      config.forceOverride = elements.forceOverride.checked;
+      elements.forceOverrideWarning.classList.toggle('hidden', !config.forceOverride);
       persistConfig(true);
     });
 
