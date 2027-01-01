@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>多语言衬线字体设置</title>
+  <title>多语言自定义字体设置</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
       <div class="header-title">
         <div class="brand-mark" aria-hidden="true">Aa</div>
         <div class="brand-text">
-          <h1>多语言衬线字体</h1>
+          <h1>多语言自定义字体</h1>
           <span id="statusBadge" class="status-badge">读取中…</span>
         </div>
       </div>
@@ -34,12 +34,50 @@
         </button>
       </section>
 
+      <!-- Global Style & Web Font Settings -->
+      <section class="card">
+        <div class="section-head">
+          <h2>全局风格与网络字体</h2>
+          <span class="section-hint">自由搭配任意字体</span>
+        </div>
+
+        <div class="global-row">
+          <span class="global-label">快捷预设</span>
+          <div id="presetBar" class="preset-bar"></div>
+        </div>
+
+        <div class="global-row">
+          <label for="fallbackSelect" class="global-label">全局兜底字体族</label>
+          <select id="fallbackSelect" class="select">
+            <option value="sans-serif">无衬线 (sans-serif)</option>
+            <option value="serif">衬线 (serif)</option>
+            <option value="system-ui">系统界面 (system-ui)</option>
+            <option value="monospace">等宽 (monospace)</option>
+            <option value="cursive">手写 / 草体 (cursive)</option>
+            <option value="fantasy">艺术 / 装饰 (fantasy)</option>
+          </select>
+        </div>
+
+        <div class="global-row">
+          <div class="global-label-group">
+            <span class="global-label">未安装字体自动从网络获取</span>
+            <span class="section-hint">本地优先，缺失时自动从 Google Fonts 拉取</span>
+          </div>
+          <label class="switch switch-sm" title="开启或关闭缺失字体网络自动获取">
+            <input id="autoFetchWebFont" type="checkbox" aria-label="未安装字体自动从网络获取">
+            <span class="switch-track"></span>
+          </label>
+        </div>
+      </section>
+
       <!-- Per-Language & Monospace Font Settings -->
       <section class="card">
         <div class="section-head">
-          <h2>语言与代码字体</h2>
-          <span class="section-hint">本地字体名，多个用逗号分隔</span>
+          <h2>多语言与代码单独设置</h2>
+          <span id="enabledLangCount" class="pill-count">0 / 14 已启用</span>
         </div>
+
+        <div id="categoryTabs" class="category-tabs" role="tablist" aria-label="语言分类筛选"></div>
         <div id="fontList" class="font-list"></div>
       </section>
 
@@ -63,7 +101,7 @@
       <details id="advancedSection" class="card accordion">
         <summary class="accordion-summary">
           <span>高级选项</span>
-          <span class="accordion-sub">排除选择器 · 度量微调 · 重置</span>
+          <span class="accordion-sub">排除选择器 · 字体缓存 · 重置</span>
         </summary>
         <div class="accordion-body">
           <div class="adv-block">
@@ -73,25 +111,20 @@
               class="textarea mono-input"
               rows="2"
               spellcheck="false"
-              placeholder="逗号或换行分隔，例如：.custom-icon, .no-serif, .no-serif *"
+              placeholder="逗号或换行分隔，例如：.custom-icon, .keep-font, .keep-font *"
             ></textarea>
             <p id="selectorWarning" class="field-warning hidden"></p>
             <p class="field-hint">无效选择器会被自动忽略，不会导致主样式失效。</p>
           </div>
 
-          <div class="adv-block">
-            <div class="adv-label-row">
-              <span class="adv-label">字体度量覆盖（%）</span>
-              <span class="section-hint">留空即不强制覆盖</span>
+          <div class="adv-block cache-row">
+            <div class="global-label-group">
+              <span class="adv-label">网络字体元数据缓存</span>
+              <span id="cacheStatusText" class="section-hint">读取中…</span>
             </div>
-            <div class="metrics-header">
-              <span>语言</span>
-              <span title="ascent-override">Ascent</span>
-              <span title="descent-override">Descent</span>
-              <span title="line-gap-override">Line-gap</span>
-            </div>
-            <div id="metricsList" class="metrics-list"></div>
-            <p class="field-hint">用于微调 <code>Baskervville</code> 或 <code>Hina Mincho</code> 的基线高度，防止按钮文字上下偏移。</p>
+            <button id="clearCacheBtn" type="button" class="btn btn-secondary">
+              清除缓存
+            </button>
           </div>
 
           <div class="adv-footer">
@@ -105,7 +138,7 @@
 
     <footer class="footer">
       <span id="saveIndicator" class="save-indicator">已同步</span>
-      <span class="footer-note">纯 CSS 注入 · 零 DOM 修改</span>
+      <span class="footer-note">纯 CSS 注入 · 本地优先 · 网络兜底</span>
     </footer>
   </div>
 

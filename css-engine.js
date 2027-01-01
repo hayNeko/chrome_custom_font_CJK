@@ -7,6 +7,7 @@
     ICON_EXCLUDE_SELECTORS,
     CODE_CONTAINER_SELECTORS,
     normalizeMetricOverride,
+    normalizeWebFontUrl,
     mergeConfig
   } = globalThis.CFOP_DEFAULTS;
 
@@ -62,7 +63,116 @@
   }
 
   function escapeCssString(value) {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  }
+
+  function inferFontFormat(url) {
+    const clean = String(url || '').split(/[?#]/)[0].toLowerCase();
+    if (clean.endsWith('.woff2')) return 'woff2';
+    if (clean.endsWith('.woff')) return 'woff';
+    if (clean.endsWith('.ttf')) return 'truetype';
+    if (clean.endsWith('.otf')) return 'opentype';
+    return '';
+  }
+
+  /**
+   * Parse CSS unicode-range string into sorted, merged [start, end] integer intervals.
+   */
+  function parseUnicodeRangeIntervals(rangeStr) {
+    if (typeof rangeStr !== 'string' || !rangeStr.trim()) {
+      return [];
+    }
+    const intervals = [];
+    const tokens = rangeStr.split(',');
+    for (const rawToken of tokens) {
+      const token = rawToken.trim().toUpperCase();
+      if (!token.startsWith('U+')) {
+        continue;
+      }
+      const body = token.slice(2);
+      if (body.includes('-')) {
+        const [startHex, endHex] = body.split('-');
+        const start = parseInt(startHex, 16);
+        const end = parseInt(endHex, 16);
+        if (Number.isFinite(start) && Number.isFinite(end) && start <= end) {
+          intervals.push([start, end]);
+        }
+      } else if (body.includes('?')) {
+        const start = parseInt(body.replace(/\?/g, '0'), 16);
+        const end = parseInt(body.replace(/\?/g, 'F'), 16);
+        if (Number.isFinite(start) && Number.isFinite(end) && start <= end) {
+          intervals.push([start, end]);
+        }
+      } else {
+        const point = parseInt(body, 16);
+        if (Number.isFinite(point)) {
+          intervals.push([point, point]);
+        }
+      }
+    }
+
+    if (intervals.length <= 1) {
+      return intervals;
+    }
+
+    intervals.sort((a, b) => a[0] - b[0]);
+    const merged = [intervals[0]];
+    for (let i = 1; i < intervals.length; i += 1) {
+      const prev = merged[merged.length - 1];
+      const curr = intervals[i];
+      if (curr[0] <= prev[1] + 1) {
+        prev[1] = Math.max(prev[1], curr[1]);
+      } else {
+        merged.push(curr);
+      }
+    }
+    return merged;
+  }
+
+  function formatUnicodeIntervals(intervals) {
+    return intervals
+      .map(([start, end]) => {
+        const s = start.toString(16).toUpperCase().padStart(4, '0');
+        if (start === end) {
+          return `U+${s}`;
+        }
+        const e = end.toString(16).toUpperCase().padStart(4, '0');
+        return `U+${s}-${e}`;
+      })
+      .join(', ');
+  }
+
+  /**
+   * Intersect two CSS unicode-range strings so fetched web font slices stay strictly
+   * within the target script's Unicode range (never leaking into other scripts or PUA/emoji).
+   */
+  function intersectUnicodeRanges(rangeA, rangeB) {
+    if (!rangeA) return rangeB || '';
+    if (!rangeB) return rangeA || '';
+
+    const a = parseUnicodeRangeIntervals(rangeA);
+    const b = parseUnicodeRangeIntervals(rangeB);
+    if (a.length === 0 || b.length === 0) {
+      return '';
+    }
+
+    const result = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      const start = Math.max(a[i][0], b[j][0]);
+      const end = Math.min(a[i][1], b[j][1]);
+      if (start <= end) {
+        result.push([start, end]);
+      }
+      if (a[i][1] < b[j][1]) {
+        i += 1;
+      } else {
+        j += 1;
+      }
+    }
+
+    return formatUnicodeIntervals(result);
   }
 
   function buildLocalSrcList(names, variant) {
@@ -127,13 +237,9 @@
   }
 
   /**
-   * Build @font-face declarations for a virtual font family.
-   * Declares normal (400), plus optional bold (700), italic, and bold-italic local faces.
-   * If a font only has a Regular face installed (e.g., Baskervville, Hina Mincho), the
-   * bold/italic local() lists fail cleanly and Chromium synthesizes bold/italic from the
-   * normal face rather than suppressing bold weight.
+   * Build local @font-face declarations for a virtual font family.
    */
-  function buildFontFaceGroup(virtualFamily, fontCfg, unicodeRange) {
+  function buildLocalFontFaceGroup(virtualFamily, fontCfg, unicodeRange) {
     const names = parseFontNames(fontCfg.family);
     if (names.length === 0) {
       return '';
@@ -164,6 +270,75 @@
       ];
       if (rangeLine) {
         lines.push(rangeLine);
+      }
+      lines.push(...metricLines);
+      lines.push('}');
+      blocks.push(lines.join('\n'));
+    }
+
+    return blocks.join('\n');
+  }
+
+  /**
+   * Build network-fetched @font-face declarations for a virtual web font family.
+   */
+  function buildWebFontFaceGroup(virtualFamily, fontCfg, unicodeRange, webFaces) {
+    let faces = Array.isArray(webFaces) ? webFaces : [];
+
+    // Support direct font file URL even if background resolution wasn't run
+    if (faces.length === 0 && fontCfg.webFontUrl) {
+      const directUrl = normalizeWebFontUrl(fontCfg.webFontUrl);
+      const format = inferFontFormat(directUrl);
+      if (directUrl && format) {
+        faces = [
+          {
+            srcUrl: directUrl,
+            format,
+            weight: '100 900',
+            style: 'normal',
+            unicodeRange: ''
+          }
+        ];
+      }
+    }
+
+    if (faces.length === 0) {
+      return '';
+    }
+
+    const metricLines = buildMetricDeclarations(fontCfg);
+    const blocks = [];
+
+    for (const face of faces) {
+      if (!face || !face.srcUrl) {
+        continue;
+      }
+      const effectiveRange = unicodeRange
+        ? face.unicodeRange
+          ? intersectUnicodeRanges(face.unicodeRange, unicodeRange)
+          : unicodeRange
+        : face.unicodeRange || '';
+
+      // If target script requires a unicodeRange and this slice has zero overlap, skip it
+      if (unicodeRange && face.unicodeRange && !effectiveRange) {
+        continue;
+      }
+
+      const safeUrl = escapeCssString(face.srcUrl);
+      const formatPart = face.format ? ` format("${escapeCssString(face.format)}")` : '';
+      const weight = face.weight || '400';
+      const style = face.style || 'normal';
+
+      const lines = [
+        '@font-face {',
+        `  font-family: "${virtualFamily}";`,
+        `  src: url("${safeUrl}")${formatPart};`,
+        `  font-weight: ${weight};`,
+        `  font-style: ${style};`,
+        '  font-display: swap;'
+      ];
+      if (effectiveRange) {
+        lines.push(`  unicode-range: ${effectiveRange};`);
       }
       lines.push(...metricLines);
       lines.push('}');
@@ -230,7 +405,6 @@
     const tail = current.trim();
     if (tail) {
       if (depthParen > 0 || depthBracket > 0 || quote) {
-        // Recover from an unclosed bracket/paren/quote so later valid selectors are not swallowed
         for (const piece of tail.split(/[,\n]+/)) {
           const cleaned = piece.trim();
           if (cleaned) {
@@ -301,8 +475,24 @@
     return list;
   }
 
+  function resolveFallbackKeyword(fontCfg, globalFallback) {
+    if (fontCfg && fontCfg.fallback && fontCfg.fallback !== 'inherit') {
+      return fontCfg.fallback;
+    }
+    return globalFallback || 'sans-serif';
+  }
+
   function buildFontStack(virtualFamilies, fallbackKeyword) {
-    const list = virtualFamilies.filter(Boolean).map((name) => `"${name}"`);
+    const list = [];
+    for (const item of virtualFamilies) {
+      if (Array.isArray(item)) {
+        for (const sub of item) {
+          if (sub) list.push(`"${sub}"`);
+        }
+      } else if (item) {
+        list.push(`"${item}"`);
+      }
+    }
     list.push(fallbackKeyword);
     if (fallbackKeyword !== 'monospace') {
       list.push('"Apple Color Emoji"', '"Segoe UI Emoji"', '"Segoe UI Symbol"', '"Noto Color Emoji"');
@@ -311,152 +501,222 @@
   }
 
   /**
-   * Generate the complete stylesheet for the current configuration.
+   * Generate the complete stylesheet for the current configuration and optional resolved web fonts.
    */
-  function generateCss(rawConfig) {
+  function generateCss(rawConfig, resolvedWebFonts = {}) {
     const config = mergeConfig(rawConfig);
     if (!config.enabled) {
       return '';
     }
 
     const { fonts } = config;
+    const webMap = resolvedWebFonts && typeof resolvedWebFonts === 'object' ? resolvedWebFonts : {};
     const sections = [];
 
-    const hasLatin = parseFontNames(fonts.latin.family).length > 0;
-    const hasZhSC = parseFontNames(fonts.zhSC.family).length > 0;
-    const hasZhTC = parseFontNames(fonts.zhTC.family).length > 0;
-    const hasZhHK = parseFontNames(fonts.zhHK.family).length > 0;
-    const hasJa = parseFontNames(fonts.ja.family).length > 0;
-    const hasKo = parseFontNames(fonts.ko.family).length > 0;
-    const hasMono = parseFontNames(fonts.mono.family).length > 0;
+    const pair = (baseName, hasLocal, hasWeb) => {
+      const out = [];
+      if (hasLocal) out.push(baseName);
+      if (hasWeb) out.push(`${baseName}_web`);
+      return out;
+    };
 
-    // 1. @font-face declarations with unicode-range slicing & font metrics overrides
-    if (hasLatin) {
-      sections.push(buildFontFaceGroup('__cfop_latin', fonts.latin, UNICODE_RANGES.latin));
+    function registerFontGroup(key, virtualName, unicodeRange) {
+      const fontCfg = fonts[key];
+      if (!fontCfg || !fontCfg.enabled) {
+        return [];
+      }
+      const localCss = buildLocalFontFaceGroup(virtualName, fontCfg, unicodeRange);
+      const webCss = buildWebFontFaceGroup(`${virtualName}_web`, fontCfg, unicodeRange, webMap[key]);
+      if (localCss) sections.push(localCss);
+      if (webCss) sections.push(webCss);
+      return pair(virtualName, Boolean(localCss), Boolean(webCss));
     }
-    if (hasJa) {
-      sections.push(buildFontFaceGroup('__cfop_ja_kana', fonts.ja, UNICODE_RANGES.jaKana));
-      sections.push(
-        buildFontFaceGroup(
-          '__cfop_ja_full',
-          fonts.ja,
-          `${UNICODE_RANGES.jaKana}, ${UNICODE_RANGES.cjkIdeographs}`
-        )
-      );
-    }
-    if (hasZhSC) {
-      sections.push(buildFontFaceGroup('__cfop_zh_sc', fonts.zhSC, UNICODE_RANGES.cjkIdeographs));
-    }
-    if (hasZhTC) {
-      sections.push(buildFontFaceGroup('__cfop_zh_tc', fonts.zhTC, UNICODE_RANGES.cjkIdeographs));
-    }
-    if (hasZhHK) {
-      sections.push(buildFontFaceGroup('__cfop_zh_hk', fonts.zhHK, UNICODE_RANGES.cjkIdeographs));
-    }
-    if (hasKo) {
-      sections.push(buildFontFaceGroup('__cfop_ko', fonts.ko, UNICODE_RANGES.koHangul));
-      sections.push(
-        buildFontFaceGroup(
-          '__cfop_ko_full',
-          fonts.ko,
-          `${UNICODE_RANGES.koHangul}, ${UNICODE_RANGES.cjkIdeographs}`
-        )
-      );
-    }
-    if (config.takeOverCodeFont && hasMono) {
-      sections.push(buildFontFaceGroup('__cfop_mono', fonts.mono, ''));
-    }
+
+    // 1. Register @font-face groups (local first + optional network-fetched fallback)
+    const latinStack = registerFontGroup('latin', '__cfop_latin', UNICODE_RANGES.latin);
+    const jaKanaStack = registerFontGroup('ja', '__cfop_ja_kana', UNICODE_RANGES.jaKana);
+    const jaFullStack = registerFontGroup(
+      'ja',
+      '__cfop_ja_full',
+      `${UNICODE_RANGES.jaKana}, ${UNICODE_RANGES.cjkIdeographs}`
+    );
+    const zhSCStack = registerFontGroup('zhSC', '__cfop_zh_sc', UNICODE_RANGES.cjkIdeographs);
+    const zhTCStack = registerFontGroup('zhTC', '__cfop_zh_tc', UNICODE_RANGES.cjkIdeographs);
+    const zhHKStack = registerFontGroup('zhHK', '__cfop_zh_hk', UNICODE_RANGES.cjkIdeographs);
+    const koHangulStack = registerFontGroup('ko', '__cfop_ko', UNICODE_RANGES.koHangul);
+    const koFullStack = registerFontGroup(
+      'ko',
+      '__cfop_ko_full',
+      `${UNICODE_RANGES.koHangul}, ${UNICODE_RANGES.cjkIdeographs}`
+    );
+    const cyrillicStack = registerFontGroup('cyrillic', '__cfop_cyrillic', UNICODE_RANGES.cyrillic);
+    const greekStack = registerFontGroup('greek', '__cfop_greek', UNICODE_RANGES.greek);
+    const vietnameseStack = registerFontGroup('vietnamese', '__cfop_vi', UNICODE_RANGES.vietnamese);
+    const arabicStack = registerFontGroup('arabic', '__cfop_arabic', UNICODE_RANGES.arabic);
+    const hebrewStack = registerFontGroup('hebrew', '__cfop_hebrew', UNICODE_RANGES.hebrew);
+    const devanagariStack = registerFontGroup('devanagari', '__cfop_devanagari', UNICODE_RANGES.devanagari);
+    const thaiStack = registerFontGroup('thai', '__cfop_thai', UNICODE_RANGES.thai);
+
+    const monoEnabled = Boolean(config.takeOverCodeFont && fonts.mono && fonts.mono.enabled);
+    const monoStackFamilies = monoEnabled ? registerFontGroup('mono', '__cfop_mono', '') : [];
 
     // 2. Build exclusion list (icons + code containers & descendants + user custom exclusions)
     const { valid: extraExcludes } = parseExtraExcludeSelectors(config.extraExcludeSelectors);
-    const serifExcludeList = [
+    const bodyExcludeList = [
       ...ICON_EXCLUDE_SELECTORS,
       ...buildCodeExcludeSelectors(),
       ...extraExcludes
     ];
     const targetList = TEXT_TARGET_SELECTORS.join(', ');
-    const serifExclusionClause = `:not(${serifExcludeList.join(', ')})`;
-    const baseSelector = `:is(${targetList})${serifExclusionClause}`;
+    const bodyExclusionClause = `:not(${bodyExcludeList.join(', ')})`;
+    const baseSelector = `:is(${targetList})${bodyExclusionClause}`;
 
-    // 3. Default multilingual serif rule (Unicode-range routing across mixed text)
-    const defaultStack = buildFontStack(
-      [
-        hasLatin ? '__cfop_latin' : '',
-        hasJa ? '__cfop_ja_kana' : '',
-        hasZhSC ? '__cfop_zh_sc' : '',
-        hasKo ? '__cfop_ko' : ''
-      ],
-      'serif'
-    );
-    sections.push(`${baseSelector} {\n  font-family: ${defaultStack} !important;\n}`);
+    // 3. Default multilingual body rule (Unicode-range routing across mixed text)
+    const defaultVirtuals = [
+      ...latinStack,
+      ...jaKanaStack,
+      ...zhSCStack,
+      ...koHangulStack,
+      ...cyrillicStack,
+      ...greekStack,
+      ...arabicStack,
+      ...hebrewStack,
+      ...devanagariStack,
+      ...thaiStack
+    ];
 
-    // 4. Language-specific rules (:lang()) for Han Unification disambiguation
+    if (defaultVirtuals.length > 0) {
+      const defaultStack = buildFontStack(defaultVirtuals, config.fallbackFamily);
+      sections.push(`${baseSelector} {\n  font-family: ${defaultStack} !important;\n}`);
+    }
+
+    // 4. Language-specific rules (:lang()) for Han Unification & per-language fallback disambiguation
     // Ordered so specific regional tags (zh-HK / zh-MO) override generic zh-Hant.
+    const commonOtherScripts = [
+      ...cyrillicStack,
+      ...greekStack,
+      ...arabicStack,
+      ...hebrewStack,
+      ...devanagariStack,
+      ...thaiStack
+    ];
+
     const langVariants = [
       {
         langs: [':lang(zh-CN)', ':lang(zh-SG)', ':lang(zh-Hans)'],
         stack: buildFontStack(
-          [
-            hasLatin ? '__cfop_latin' : '',
-            hasJa ? '__cfop_ja_kana' : '',
-            hasZhSC ? '__cfop_zh_sc' : '',
-            hasKo ? '__cfop_ko' : ''
-          ],
-          'serif'
+          [...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack, ...commonOtherScripts],
+          resolveFallbackKeyword(fonts.zhSC, config.fallbackFamily)
         ),
-        enabled: hasZhSC
+        enabled: zhSCStack.length > 0
       },
       {
         langs: [':lang(zh-TW)', ':lang(zh-Hant)'],
         stack: buildFontStack(
           [
-            hasLatin ? '__cfop_latin' : '',
-            hasJa ? '__cfop_ja_kana' : '',
-            hasZhTC ? '__cfop_zh_tc' : hasZhSC ? '__cfop_zh_sc' : '',
-            hasKo ? '__cfop_ko' : ''
+            ...latinStack,
+            ...jaKanaStack,
+            ...(zhTCStack.length > 0 ? zhTCStack : zhSCStack),
+            ...koHangulStack,
+            ...commonOtherScripts
           ],
-          'serif'
+          resolveFallbackKeyword(fonts.zhTC, config.fallbackFamily)
         ),
-        enabled: hasZhTC
+        enabled: zhTCStack.length > 0
       },
       {
         langs: [':lang(zh-HK)', ':lang(zh-MO)'],
         stack: buildFontStack(
           [
-            hasLatin ? '__cfop_latin' : '',
-            hasJa ? '__cfop_ja_kana' : '',
-            hasZhHK ? '__cfop_zh_hk' : hasZhTC ? '__cfop_zh_tc' : '',
-            hasKo ? '__cfop_ko' : ''
+            ...latinStack,
+            ...jaKanaStack,
+            ...(zhHKStack.length > 0 ? zhHKStack : zhTCStack),
+            ...koHangulStack,
+            ...commonOtherScripts
           ],
-          'serif'
+          resolveFallbackKeyword(fonts.zhHK, config.fallbackFamily)
         ),
-        enabled: hasZhHK
+        enabled: zhHKStack.length > 0
       },
       {
         langs: [':lang(ja)'],
         stack: buildFontStack(
-          [
-            hasLatin ? '__cfop_latin' : '',
-            hasJa ? '__cfop_ja_full' : '',
-            hasKo ? '__cfop_ko' : '',
-            hasZhSC ? '__cfop_zh_sc' : ''
-          ],
-          'serif'
+          [...latinStack, ...jaFullStack, ...koHangulStack, ...zhSCStack, ...commonOtherScripts],
+          resolveFallbackKeyword(fonts.ja, config.fallbackFamily)
         ),
-        enabled: hasJa
+        enabled: jaFullStack.length > 0
       },
       {
         langs: [':lang(ko)'],
         stack: buildFontStack(
-          [
-            hasLatin ? '__cfop_latin' : '',
-            hasKo ? '__cfop_ko_full' : '',
-            hasJa ? '__cfop_ja_kana' : '',
-            hasZhSC ? '__cfop_zh_sc' : ''
-          ],
-          'serif'
+          [...latinStack, ...koFullStack, ...jaKanaStack, ...zhSCStack, ...commonOtherScripts],
+          resolveFallbackKeyword(fonts.ko, config.fallbackFamily)
         ),
-        enabled: hasKo
+        enabled: koFullStack.length > 0
+      },
+      {
+        langs: [':lang(ru)', ':lang(uk)', ':lang(bg)', ':lang(sr)', ':lang(be)', ':lang(kk)', ':lang(mk)', ':lang(mn)'],
+        stack: buildFontStack(
+          [...cyrillicStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.cyrillic, config.fallbackFamily)
+        ),
+        enabled: cyrillicStack.length > 0
+      },
+      {
+        langs: [':lang(el)'],
+        stack: buildFontStack(
+          [...greekStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.greek, config.fallbackFamily)
+        ),
+        enabled: greekStack.length > 0
+      },
+      {
+        langs: [':lang(vi)'],
+        stack: buildFontStack(
+          [...vietnameseStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.vietnamese, config.fallbackFamily)
+        ),
+        enabled: vietnameseStack.length > 0
+      },
+      {
+        langs: [':lang(ar)', ':lang(fa)', ':lang(ur)', ':lang(ps)'],
+        stack: buildFontStack(
+          [...arabicStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.arabic, config.fallbackFamily)
+        ),
+        enabled: arabicStack.length > 0
+      },
+      {
+        langs: [':lang(he)', ':lang(iw)'],
+        stack: buildFontStack(
+          [...hebrewStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.hebrew, config.fallbackFamily)
+        ),
+        enabled: hebrewStack.length > 0
+      },
+      {
+        langs: [':lang(hi)', ':lang(mr)', ':lang(ne)', ':lang(sa)'],
+        stack: buildFontStack(
+          [...devanagariStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.devanagari, config.fallbackFamily)
+        ),
+        enabled: devanagariStack.length > 0
+      },
+      {
+        langs: [':lang(th)'],
+        stack: buildFontStack(
+          [...thaiStack, ...latinStack, ...jaKanaStack, ...zhSCStack, ...koHangulStack],
+          resolveFallbackKeyword(fonts.thai, config.fallbackFamily)
+        ),
+        enabled: thaiStack.length > 0
+      },
+      {
+        langs: [':lang(en)', ':lang(fr)', ':lang(de)', ':lang(es)', ':lang(pt)', ':lang(it)', ':lang(nl)', ':lang(pl)', ':lang(sv)', ':lang(tr)'],
+        stack: buildFontStack(
+          defaultVirtuals,
+          resolveFallbackKeyword(fonts.latin, config.fallbackFamily)
+        ),
+        enabled: latinStack.length > 0 && fonts.latin.fallback !== 'inherit'
       }
     ];
 
@@ -469,10 +729,11 @@
     }
 
     // 5. Monospace code block rule (excludes icon fonts inside editors such as Monaco codicons)
-    if (config.takeOverCodeFont && hasMono) {
+    if (monoEnabled && monoStackFamilies.length > 0) {
       const codeTargetList = buildCodeExcludeSelectors().join(', ');
       const codeExcludeList = [...ICON_EXCLUDE_SELECTORS, ...extraExcludes].join(', ');
-      const monoStack = buildFontStack(['__cfop_mono'], 'monospace');
+      const monoFallback = resolveFallbackKeyword(fonts.mono, 'monospace');
+      const monoStack = buildFontStack(monoStackFamilies, monoFallback);
       sections.push(
         `:is(${codeTargetList}):not(${codeExcludeList}) {\n  font-family: ${monoStack} !important;\n}`
       );
@@ -484,6 +745,7 @@
   globalThis.CFOP_ENGINE = Object.freeze({
     parseFontNames,
     parseExtraExcludeSelectors,
+    intersectUnicodeRanges,
     generateCss
   });
 })();

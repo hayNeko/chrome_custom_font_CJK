@@ -1,11 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Multi-Lang Serif Font Switcher",
-  "version": "1.0.0",
-  "description": "按语言与字符集自动切换网页衬线字体，独立保护图标字体与等宽代码区域，纯 CSS 注入不修改 DOM 结构。",
+  "name": "Multi-Lang Custom Font Switcher",
+  "version": "2.0.0",
+  "description": "自由定制多语言与代码网页字体，支持本地优先与缺失字体网络自动获取，独立保护图标字体与代码区域，纯 CSS 注入不修改 DOM 结构。",
   "permissions": [
     "storage",
     "activeTab"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "icons": {
     "16": "icons/icon16.png",
@@ -14,13 +18,16 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "多语言衬线字体设置",
+    "default_title": "多语言自定义字体设置",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
       "48": "icons/icon48.png"
     }
+  },
+  "background": {
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {

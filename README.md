@@ -1,46 +1,56 @@
-# Multi-Lang Serif Font Switcher
+# Multi-Lang Custom Font Switcher
 
-一个基于 Chrome Manifest V3 的轻量级扩展程序：**纯 CSS 注入，零 DOM 修改**，按字符集与语言属性自动将网页正文切换为你指定的本地衬线字体，同时独立保护图标字体与等宽代码区域，尽可能保持页面原有排版与布局完整。
+一个基于 Chrome Manifest V3 的轻量级扩展程序：**纯 CSS 注入，零 DOM 修改**，按字符集与语言属性自由定制网页字体（不再局限于衬线 + 等宽），支持**本地字体优先、未安装字体自动从网络获取（Google Fonts 或自定义字体 URL）**，并覆盖 13 种常用语言/文字与代码区域的独立开关和精细配置。
 
 ## 核心特性
 
-- **纯 CSS 注入，严禁修改 DOM**：仅通过 `content_scripts` 在 `document_start` 动态维护单个 `<style id="cfop-injected-style">` 标签，绝不使用 `TreeWalker` 遍历或包裹 `<span>`，在 React / Vue / Next.js 等现代 SPA 上无性能负担、不触发水合异常。
-- **双管齐下的分语言机制**：
-  - **Unicode 范围切片（`unicode-range`）**：借助 `@font-face` + `local()` 按拉丁字母、日文假名、CJK 汉字、韩文谚文自动分流，并主动避开图标字体常用的私有区（PUA）与 Emoji 区块。
-  - **语言伪类（`:lang()`）**：补充 `:lang(zh-CN)`、`:lang(zh-TW)`、`:lang(zh-HK)`、`:lang(ja)`、`:lang(ko)` 规则，解决汉字统一（Han Unification）问题，使带 `lang` 属性的页面或局部区块（如 X/Twitter 推文）精确匹配地区字形。
-- **防破版与防翻车护栏**：
-  - 精细化覆盖常见正文与排版标签，通过 `:not()` 严格绕开 `i`、`[class*="icon"]`、Font Awesome、Material Icons / Symbols、Codicon、Octicon、Glyphicon、`[data-icon]` 以及数学公式容器（KaTeX / MathJax）。
-  - 独立保护 `code`、`pre`、`kbd`、`samp`、`tt`、`.CodeMirror`、`.cm-editor`、`.monaco-editor`、`.blob-code` 等代码与编辑器区域，默认应用 `Cascadia Mono` 并支持一键开关「接管代码块字体」（同时保留编辑器内部图标不被覆盖）。
-  - 内置 `size-adjust` 与可选的 `ascent-override` / `descent-override` / `line-gap-override` 度量覆盖，便于微调基线高度与字面视觉平衡。
-- **自适应深色模式 Popup 设置面板**：
-  - 使用 `chrome.storage.sync` 跨设备同步配置，滑块拖动与开关切换实时生效，无需刷新页面。
-  - 支持全局总开关、一键「在当前网站禁用」、域名豁免名单、额外排除 CSS 选择器（带实时语法校验）及一键恢复默认配置。
+- **自由自定义任意字体，不限衬线或无衬线**：
+  - 支持任意风格字体（无衬线、衬线、楷体/手写、等宽、装饰体等），内置「无衬线现代」「衬线经典」「人文楷体」三套快捷预设。
+  - 支持全局兜底字体族（`sans-serif` / `serif` / `system-ui` / `monospace` / `cursive` / `fantasy`）及各语言独立兜底字体族。
+- **本地优先 + 缺失字体自动网络获取**：
+  - 优先使用操作系统已安装的本地字体（通过内存离屏 Canvas 检测，零 DOM 改动）。
+  - 若目标字体未在本机安装，且开启了「未安装字体自动从网络获取」，后台 Service Worker（`background.js`）会自动从 Google Fonts 拉取对应字体的 `@font-face` 子集并缓存到 `chrome.storage.local`（7 天 TTL）。
+  - 支持为每种语言单独填写**自定义网络字体 URL**（支持直接 `.woff2` / `.woff` / `.ttf` / `.otf` 链接，或任意第三方 CSS 字体表如 jsDelivr、Fontsource、Bunny Fonts 等）。
+  - 自动对网络字体的 `unicode-range` 与目标语言区间做交集裁剪，避免跨语种串字或误伤私有区图标/Emoji。
+- **多语言支持与独立精细设置**：
+  - 覆盖 13 种常用语言/文字 + 1 组等宽代码字体：英文/拉丁、简体中文、繁体中文（台湾）、繁体中文（香港）、日文、韩文、俄文/西里尔、希腊文、越南文、阿拉伯文、希伯来文、印地文/天城文、泰文、等宽/代码。
+  - 每种语言均可**单独开启/关闭**，并独立配置字体名、缩放比例（`size-adjust`）、自定义网络字体 URL、兜底字体族与度量覆盖（`ascent-override` / `descent-override` / `line-gap-override`）。
+- **纯 CSS 注入，防破版与图标/代码双向保护**：
+  - 仅维护单个 `<style id="cfop-injected-style">` 标签，绝不遍历或修改页面 DOM。
+  - 精细排除常见图标字体（Font Awesome、Material Icons/Symbols、Codicon、Octicon、Glyphicon、`[class*="icon"]`、`[data-icon]` 等）与数学公式容器（KaTeX / MathJax）。
+  - 独立保护代码与编辑器区域（`code`、`pre`、`.CodeMirror`、`.cm-editor`、`.monaco-editor`、`.blob-code` 等），关闭代码字体开关时自动保持网页原生等宽字体。
 
-## 默认字体配置
+## 支持的语言与默认配置（无衬线现代预设）
 
-> 本扩展通过 CSS `local()` 直接调用操作系统中**已安装**的本地字体，请提前在系统中安装对应字体（或在 Popup 中修改为你本机已有的字体名称）。
-
-| 语言 / 区域 | 默认字体 | 默认 `size-adjust` |
-| --- | --- | --- |
-| 英文 / 拉丁（衬线） | `"Baskervville"` | `106%` |
-| 简体中文（衬线） | `"Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "思源宋体"` | `100%` |
-| 繁体中文 · 台湾（衬线） | `"Source Han Serif TC", "Noto Serif TC", "Noto Serif CJK TC", "思源宋體"` | `100%` |
-| 繁体中文 · 香港（衬线） | `"Source Han Serif HC", "Source Han Serif HK", "Noto Serif HK", "Noto Serif CJK HK"` | `100%` |
-| 日文（衬线） | `"Hina Mincho"` | `104%` |
-| 韩文（衬线） | `"Source Han Serif K", "Source Han Serif KR", "Noto Serif KR", "Noto Serif CJK KR"` | `100%` |
-| 等宽 / 代码字体 | `"Cascadia Mono"` | `100%` |
+| 分类 | 语言 / 文字 | 默认字体 | 识别机制 |
+| --- | --- | --- | --- |
+| 欧美 | 英文 / 拉丁 | `"Inter", "Segoe UI"` | `unicode-range` + `:lang(en/fr/de/es/...)` |
+| 欧美 | 俄文 / 西里尔 | `"Inter", "Noto Sans"` | `unicode-range` + `:lang(ru/uk/bg/sr/...)` |
+| 欧美 | 希腊文 | `"Inter", "Noto Sans"` | `unicode-range` + `:lang(el)` |
+| 东亚 | 简体中文 | `"Noto Sans SC", "Source Han Sans SC", "PingFang SC"` | `unicode-range` + `:lang(zh-CN/SG/Hans)` |
+| 东亚 | 繁体中文 · 台湾 | `"Noto Sans TC", "Source Han Sans TC", "PingFang TC"` | `unicode-range` + `:lang(zh-TW/Hant)` |
+| 东亚 | 繁体中文 · 香港 | `"Noto Sans HK", "Source Han Sans HC", "PingFang HK"` | `unicode-range` + `:lang(zh-HK/MO)` |
+| 东亚 | 日文 | `"Noto Sans JP", "Hiragino Sans"` | 假名 `unicode-range` + `:lang(ja)` |
+| 东亚 | 韩文 | `"Noto Sans KR", "Apple SD Gothic Neo"` | 谚文 `unicode-range` + `:lang(ko)` |
+| 中东与南亚 | 越南文 | `"Be Vietnam Pro", "Noto Sans"` | 越南文扩展区间 + `:lang(vi)` |
+| 中东与南亚 | 阿拉伯文 | `"Noto Sans Arabic", "Cairo"` | `unicode-range` + `:lang(ar/fa/ur/ps)` |
+| 中东与南亚 | 希伯来文 | `"Noto Sans Hebrew", "Heebo"` | `unicode-range` + `:lang(he/iw)` |
+| 中东与南亚 | 印地文 / 天城文 | `"Noto Sans Devanagari"` | `unicode-range` + `:lang(hi/mr/ne/sa)` |
+| 中东与南亚 | 泰文 | `"Noto Sans Thai"` | `unicode-range` + `:lang(th)` |
+| 代码 | 等宽 / 代码字体 | `"JetBrains Mono", "Cascadia Mono"` | 代码容器选择器（排除编辑器图标） |
 
 ## 文件目录结构
 
 ```text
-custom_font_on_page/
-├── manifest.json     # Manifest V3 扩展清单
-├── defaults.js       # 默认字体配置、Unicode 区间、排除选择器常量与域名匹配工具
-├── css-engine.js     # 纯 CSS 生成引擎（@font-face、:lang()、图标与代码保护规则）
-├── content.js        # 内容脚本（document_start 注入、实时消息与 storage 同步）
-├── popup.html        # Popup 设置面板结构
+chrome_custom_font_CJK/
+├── manifest.json     # Manifest V3 扩展清单（含 background service_worker 与 host_permissions）
+├── defaults.js       # 默认配置、多语言预设、Unicode 区间、排除选择器常量与归一化工具
+├── background.js     # Service Worker：负责 Google Fonts / 自定义 CSS 网络字体拉取、解析与缓存
+├── css-engine.js     # 纯 CSS 生成引擎（本地+网络 @font-face、unicode-range 交集、:lang()、图标/代码保护）
+├── content.js        # 内容脚本（离屏本地字体检测、document_start 注入、异步网络字体补全与实时同步）
+├── popup.html        # Popup 设置面板结构（分类筛选、预设切换、各语言折叠详情）
 ├── popup.css         # Popup 自适应浅色 / 深色样式
-├── popup.js          # Popup 交互逻辑、实时预览与配置持久化
+├── popup.js          # Popup 交互逻辑、实时预览、本地装态指示与缓存管理
 ├── icons/            # 扩展图标资源（16 / 32 / 48 / 128 px PNG）
 ├── AGENTS.md         # 协作者与 AI Agent 开发规范
 ├── README.md         # 项目说明文档
@@ -53,22 +63,7 @@ custom_font_on_page/
 2. 在 Chrome 地址栏输入 `chrome://extensions/` 并回车。
 3. 打开右上角的 **开发者模式（Developer mode）**。
 4. 点击左上角 **加载已解压的扩展程序（Load unpacked）**，选择本项目根目录。
-5. 将扩展固定到浏览器工具栏，点击图标即可实时调整字体、缩放比例与豁免域名。
-
-## 实测验收清单
-
-### 1. GitHub（验证代码块、编辑器与图标保护）
-- 打开任意含代码仓库页面（如带 `README.md` 与源码文件的仓库）。
-- **正文**：检查 `README.md` 中的英文标题、段落是否显示为 `Baskervville` 衬线体，中文段落是否显示为思源宋体。
-- **代码块**：检查 Markdown `pre > code`、行内 `code` 及文件详情页 `.blob-code` / `.react-code-text` 是否为 `Cascadia Mono` 等宽字体。
-- **开关验证**：在 Popup 中关闭「接管代码块字体」，确认代码块立即恢复为 GitHub 原生等宽字体，而不会误变成衬线体。
-- **图标验证**：检查导航栏、仓库操作栏、文件树中的 `.octicon` 图标是否完整显示，无 `□` 豆腐块。
-
-### 2. X (Twitter) / 哔哩哔哩（验证中日英混排、假名分流与布局稳定）
-- 在 X 或 B 站同时包含英文、简体中文、日文假名/汉字的动态或评论区页面上打开 DevTools → **Elements → Computed → Rendered Fonts**。
-- **拉丁与假名分流**：确认混排句子中英文单词渲染为 `Baskervville`（`106%` 字面平衡）、日文平/片假名渲染为 `Hina Mincho`（`104%`），简体中文渲染为 `Source Han Serif SC` / `Noto Serif SC`。
-- **`:lang()` 汉字区分**：在 X 上找一条带 `lang="ja"` 的日文推文，确认其中的日文汉字也由 `Hina Mincho` 渲染；找一条 `lang="zh-TW"` 或 `lang="zh-HK"` 的繁中内容，确认切换到对应的 TC / HK 宋体变体。
-- **防破版与豁免测试**：拖动 Popup 中的 `size-adjust` 滑块观察页面无刷新实时变化；检查顶部导航栏与按钮文字无严重偏移（如有需要可在高级选项中微调 `ascent-override` / `descent-override`）；点击「在当前网站禁用」确认 `<style id="cfop-injected-style">` 立即移除，页面恢复原状。
+5. 将扩展固定到浏览器工具栏，点击图标即可自由选择预设、单独开关各语言或填写自定义字体与网络字体 URL。
 
 ## License
 
